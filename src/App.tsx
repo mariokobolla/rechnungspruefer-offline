@@ -11,6 +11,7 @@ import { matchCreditor } from './lib/matcher';
 import { downloadText, downloadZip, invoiceMarkdown, invoiceXml } from './lib/exporters';
 import { demoAccounting, demoCreditors, demoInvoices } from './lib/demoData';
 import { parseFlexibleCsv, reconcile } from './lib/reconcile';
+import PdfPreviewPanel from './components/PdfPreviewPanel';
 
 const tabs = [
   { id: 'rechnungen', label: 'Rechnungen verarbeiten', icon: Upload },
@@ -29,6 +30,7 @@ export default function App() {
   const [optInStorage, setOptInStorage] = useState(false);
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('Alle');
+  const [activeField, setActiveField] = useState('');
 
   useEffect(() => {
     const saved = localStorage.getItem('rechnungspruefer-creditors');
@@ -82,7 +84,8 @@ export default function App() {
             brutto: Number(data.brutto || 0), waehrung: String(data.waehrung || 'EUR'), iban: String(data.iban || ''),
             bic: String(data.bic || ''), ustIdNr: String(data.ustIdNr || ''), lieferantenName: String(data.lieferantenName || ''),
             verwendungszweck: String(data.rechnungsNr || ''), kreditorenNr: '', kontoinhaber: '', verarbeitungsHinweis: '',
-            gefundenIbans: data.iban ? [{ iban: String(data.iban), bic: String(data.bic || '') }] : [], pdfUrl: extracted.pdfUrl };
+            gefundenIbans: data.iban ? [{ iban: String(data.iban), bic: String(data.bic || '') }] : [],
+            pdfUrl: extracted.pdfUrl, pdfFile: file, textIndex: extracted.textIndex, pdfPageCount: extracted.pageCount };
           addInvoice(invoice); continue;
         }
       }
@@ -97,6 +100,9 @@ export default function App() {
         }
       }
       invoice = parseInvoiceText(text, { id: crypto.randomUUID(), dateiname: file.name, hash, quelle: source, pdfUrl: extracted.pdfUrl });
+      invoice.pdfFile = file;
+      invoice.textIndex = extracted.textIndex;
+      invoice.pdfPageCount = extracted.pageCount;
       if (!text.trim()) invoice.verarbeitungsHinweis = 'OCR-Dateien fehlen oder OCR konnte nicht ausgeführt werden.';
       addInvoice(invoice);
     }
@@ -200,7 +206,10 @@ export default function App() {
   }
 
   function clearLocalData() {
-    setInvoices([]); setCreditors([]); setAccounting([]); setSelectedId('');
+    invoices.forEach(invoice => {
+      if (invoice.pdfUrl) URL.revokeObjectURL(invoice.pdfUrl);
+    });
+    setInvoices([]); setCreditors([]); setAccounting([]); setSelectedId(''); setActiveField('');
     localStorage.removeItem('rechnungspruefer-creditors');
   }
 
@@ -248,14 +257,16 @@ export default function App() {
               </div>
             </div>
             {selected ? (
-              <div className="detail">
+              <div className="detail pdf-detail-layout">
                 <div className="panel form-panel">
                   <h2>Rechnungsdaten</h2>
+                  <div className="field-tip">Tipp: Feld anklicken oder mit Tab wechseln – rechts springt die Lupe direkt zur passenden Stelle in der PDF.</div>
                   {Object.entries(ocrProgress).length > 0 && <div className="ocr">OCR-Fortschritt: {Object.values(ocrProgress).map(v => v < 0 ? 'Dateien fehlen / fehlgeschlagen' : `${v}%`).join(', ')}</div>}
                   {selected.verarbeitungsHinweis && <div className={selected.verarbeitungsHinweis.includes('Abweichende') ? 'warning red' : 'warning'}>{selected.verarbeitungsHinweis}</div>}
                   {selected.gefundenIbans.length > 1 && (
                     <label>Gefundene IBAN auswählen
-                      <select value={selected.iban} onChange={e => {
+                      <select value={selected.iban} onFocus={() => setActiveField('iban')} onChange={e => {
+                        setActiveField('iban');
                         const entry = selected.gefundenIbans.find(item => item.iban === e.target.value);
                         updateInvoice({ iban: e.target.value, bic: entry?.bic || selected.bic });
                       }}>
@@ -269,7 +280,13 @@ export default function App() {
                       ['netto', 'Netto'], ['mwst', 'MwSt'], ['brutto', 'Brutto'], ['waehrung', 'Währung'],
                       ['iban', 'IBAN'], ['bic', 'BIC'], ['ustIdNr', 'USt-IdNr.'], ['lieferantenName', 'Lieferantenname'], ['verwendungszweck', 'Verwendungszweck'],
                     ] as [keyof Invoice, string][]).map(([key, label]) => (
-                      <label key={key}>{label}<input type={['netto', 'mwst', 'brutto'].includes(key) ? 'number' : 'text'} value={String(selected[key] ?? '')} onChange={e => updateInvoice({ [key]: ['netto', 'mwst', 'brutto'].includes(key) ? Number(e.target.value) : e.target.value })} /></label>
+                      <label key={key} className={activeField === key ? 'active-field' : ''}>{label}<input
+                        type={['netto', 'mwst', 'brutto'].includes(key) ? 'number' : 'text'}
+                        value={String(selected[key] ?? '')}
+                        onFocus={() => setActiveField(key)}
+                        onClick={() => setActiveField(key)}
+                        onChange={e => updateInvoice({ [key]: ['netto', 'mwst', 'brutto'].includes(key) ? Number(e.target.value) : e.target.value })}
+                      /></label>
                     ))}
                   </div>
                   <div className="checks">
@@ -282,7 +299,7 @@ export default function App() {
                     <button onClick={() => downloadZip(invoices)}><FileArchive size={16} />Alle als ZIP</button>
                   </div>
                 </div>
-                {selected.pdfUrl && <iframe className="pdf-preview" title="Lokale PDF-Vorschau" src={selected.pdfUrl} />}
+                <PdfPreviewPanel invoice={selected} activeField={activeField} textIndex={selected.textIndex || []} />
               </div>
             ) : <div className="panel empty">Wählen Sie eine Rechnung aus oder laden Sie Demo-Daten.</div>}
           </section>

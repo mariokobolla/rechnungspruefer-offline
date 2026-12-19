@@ -22,6 +22,9 @@ export interface Invoice {
   verarbeitungsHinweis: string;
   gefundenIbans: Array<{ iban: string; bic: string }>;
   pdfUrl?: string;
+  pdfFile?: File;
+  textIndex?: PdfTextLine[];
+  pdfPageCount?: number;
 }
 
 export interface Creditor {
@@ -50,4 +53,23 @@ export interface AccountingRow {
   buchungsdatum: string;
   status: string;
   bemerkung: string;
+}
+
+export interface PdfTextItem {
+  text: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface PdfTextLine {
+  pageNumber: number;
+  text: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  items: PdfTextItem[];
+  origin: 'top-left';
 }
