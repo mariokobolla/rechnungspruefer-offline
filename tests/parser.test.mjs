@@ -1,6 +1,7 @@
 import { assert, test } from 'vitest';
 import { parseInvoiceText } from '../src/lib/invoiceParser.ts';
 import { extractValidIbans, isValidIban } from '../src/lib/iban.ts';
+import { invoiceXml } from '../src/lib/exporters.ts';
 
 const text = `
 R E C H N U N G - Nr.: 99001122
@@ -42,4 +43,30 @@ assert.ok(ibans.every(isValidIban));
 assert.equal(invoice.gefundenIbans.length, 2);
 
 console.log('Parser-Selbsttest erfolgreich');
+});
+
+test('Rechnungsnummer nimmt nur explizites Nummern-Label', () => {
+  const withLabel = parseInvoiceText(`R E C H N U N G - Nr.: 99001122\ndiese Rechnung\nzwei Jahre zusammen mit dem Zahlungsbeleg aufzubewahren`, {
+    id: 'fiktiv-label', dateiname: 'fiktiv.pdf', hash: 'fiktiv', quelle: 'PDF-Text',
+  });
+  assert.equal(withLabel.rechnungsNr, '99001122');
+  assert.equal(withLabel.verwendungszweck, '99001122');
+
+  const withoutLabel = parseInvoiceText(`diese Rechnung\nzwei Jahre zusammen mit dem Zahlungsbeleg aufzubewahren`, {
+    id: 'fiktiv-ohne-label', dateiname: 'fiktiv.pdf', hash: 'fiktiv', quelle: 'PDF-Text',
+  });
+  assert.equal(withoutLabel.rechnungsNr, '');
+  assert.equal(withoutLabel.verwendungszweck, '');
+});
+
+test('MwSt-Betrag wird aus gängiger Zeile direkt geparst', () => {
+  const invoice = parseInvoiceText(`19,00 % USt.   EUR   57,00`, {
+    id: 'fiktiv-mwst', dateiname: 'fiktiv.pdf', hash: 'fiktiv', quelle: 'PDF-Text',
+  });
+  assert.equal(invoice.mwst, 57);
+
+  const xml = invoiceXml({ ...invoice, netto: 345, mwst: 57, brutto: 402 });
+  assert.match(xml, /<netto>345\.00<\/netto>/);
+  assert.match(xml, /<mwst>57\.00<\/mwst>/);
+  assert.match(xml, /<brutto>402\.00<\/brutto>/);
 });

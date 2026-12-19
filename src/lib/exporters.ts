@@ -5,12 +5,16 @@ export function escapeXml(value: string | number): string {
   return String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
 }
 
+function formatMoney(value: number): string {
+  return Number.isFinite(value) ? value.toFixed(2) : '0.00';
+}
+
 export function invoiceXml(invoice: Invoice): string {
   return `<?xml version="1.0" encoding="UTF-8"?>
 <rechnungspruefer>
   <meta><dateiname>${escapeXml(invoice.dateiname)}</dateiname><sha256>${escapeXml(invoice.hash)}</sha256><quelle>${escapeXml(invoice.quelle)}</quelle></meta>
   <kreditor><kreditorenNr>${escapeXml(invoice.kreditorenNr)}</kreditorenNr><lieferantenName>${escapeXml(invoice.lieferantenName)}</lieferantenName><iban>${escapeXml(invoice.iban)}</iban><bic>${escapeXml(invoice.bic)}</bic><ustIdNr>${escapeXml(invoice.ustIdNr)}</ustIdNr></kreditor>
-  <zahlung><rechnungsNr>${escapeXml(invoice.rechnungsNr)}</rechnungsNr><rechnungsDatum>${escapeXml(invoice.rechnungsDatum)}</rechnungsDatum><faelligkeit>${escapeXml(invoice.faelligkeit)}</faelligkeit><netto>${escapeXml(invoice.netto)}</netto><mwst>${escapeXml(invoice.mwst)}</mwst><brutto>${escapeXml(invoice.brutto)}</brutto><waehrung>${escapeXml(invoice.waehrung)}</waehrung><kontoinhaber>${escapeXml(invoice.kontoinhaber)}</kontoinhaber><verwendungszweck>${escapeXml(invoice.verwendungszweck)}</verwendungszweck></zahlung>
+  <zahlung><rechnungsNr>${escapeXml(invoice.rechnungsNr)}</rechnungsNr><rechnungsDatum>${escapeXml(invoice.rechnungsDatum)}</rechnungsDatum><faelligkeit>${escapeXml(invoice.faelligkeit)}</faelligkeit><netto>${formatMoney(invoice.netto)}</netto><mwst>${formatMoney(invoice.mwst)}</mwst><brutto>${formatMoney(invoice.brutto)}</brutto><waehrung>${escapeXml(invoice.waehrung)}</waehrung><kontoinhaber>${escapeXml(invoice.kontoinhaber)}</kontoinhaber><verwendungszweck>${escapeXml(invoice.verwendungszweck)}</verwendungszweck></zahlung>
   <buchhaltung><status>noch offen</status></buchhaltung>
 </rechnungspruefer>`;
 }

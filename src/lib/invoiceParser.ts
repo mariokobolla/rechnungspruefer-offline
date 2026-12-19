@@ -25,14 +25,13 @@ function findAmount(text: string, pattern: RegExp): number {
 }
 
 function findTaxAmount(text: string): number {
-  const match = text.match(/(?:\d{1,2}[,.]\d{2}\s*%\s*(?:MwSt\.?|USt\.?)|(?:MwSt\.?|USt\.?))/i);
-  if (!match) return 0;
-  const start = Math.max(0, match.index || 0);
-  const block = text.slice(start, start + 140);
-  const euroAmount = block.match(/(?:EUR|€)\s*([+-]?\d{1,3}(?:\.\d{3})*,\d{2})/i);
-  if (euroAmount) return germanNumber(euroAmount[1]);
-  const amounts = [...block.matchAll(/([+-]?\d{1,3}(?:\.\d{3})*,\d{2})/g)].map(match => germanNumber(match[1]));
-  return amounts.find(amount => amount > 20) || (amounts[1] || 0);
+  for (const line of text.split(/\r?\n/)) {
+    if (!/\b(?:MwSt\.?|USt\.?)\b/i.test(line)) continue;
+    const candidates = [...line.matchAll(/([+-]?\d{1,3}(?:\.\d{3})*[,.]\d{2})/g)]
+      .map(match => germanNumber(match[1]));
+    if (candidates.length) return candidates[candidates.length - 1];
+  }
+  return 0;
 }
 
 function addDays(date: string, days: number): string {
@@ -50,9 +49,16 @@ export function extractPaymentTerm(text: string): number | null {
 }
 
 export function extractInvoiceNumber(text: string): string {
-  const normalized = `${text}\n${unpackSpacedHeading(text)}`;
-  const match = normalized.match(/(?:Rechnungs\s*(?:nummer|[\s.-]*nr\.?)|RECHNUNG(?:\s*[-:]\s*(?:Nr\.?))?|Invoice(?:\s*No\.?)?|Rechnungsnummer)[\s:.-]*([A-Z0-9][A-Z0-9._\/-]{2,})/i);
-  return match?.[1]?.trim() || '';
+  for (const originalLine of text.split(/\r?\n/)) {
+    let line = originalLine.replace(/\b(?:[A-ZÄÖÜ]\s+){3,}[A-ZÄÖÜ]\b/g, match => match.replace(/[ \t]+/g, ''));
+    line = unpackSpacedHeading(line);
+    const label = line.match(/(?:Rechnungs(?:[- ]*(?:nummer|nr\.?|no\.?))?|Rechnung[ \t]*(?:[-:]?[ \t]*(?:nummer|nr\.?|no\.?))|Invoice[ \t]*(?:nr\.?|no\.?|nummer))/i);
+    if (!label) continue;
+    const remainder = line.slice((label.index || 0) + label[0].length).replace(/^[ \t]*[-:.]?[ \t]*/, '');
+    const candidate = remainder.match(/^([A-Z0-9][A-Z0-9._/-]*)/i)?.[1]?.trim() || '';
+    if (/\d/.test(candidate) && /^[A-Z0-9][A-Z0-9._/-]*$/i.test(candidate)) return candidate;
+  }
+  return '';
 }
 
 export function parseInvoiceText(text: string, base: Partial<Invoice>): Invoice {
@@ -84,8 +90,8 @@ export function parseInvoiceText(text: string, base: Partial<Invoice>): Invoice 
   const days = extractPaymentTerm(normalized);
   const faelligkeit = rechnungsDatum && days ? addDays(rechnungsDatum, days) : '';
 
-  const netto = findAmount(normalized, /(?:Netto(?:[-\s]*(?:Summe|Betrag))?|Nettosumme|Nettobetrag|Zwischensumme)\b/i);
-  const mwst = findTaxAmount(normalized);
+  let netto = findAmount(normalized, /(?:Netto(?:[-\s]*(?:Summe|Betrag))?|Nettosumme|Nettobetrag|Zwischensumme)\b/i);
+  let mwst = findTaxAmount(normalized);
   const brutto = findAmount(normalized, /(?:Gesamt(?:[-\s]*Betrag)?|Rechnungsbetrag|Endbetrag|Zu\s+zahlen|Brutto(?:[-\s]*Summe)?|Brutto)\b/i);
 
   const customerMatch = normalized.match(/(?:Kunden[-\s]*(?:Nr\.?|nummer)|Kd\.?\s*[-]?\s*Nr\.?|KdNr)[\s:.]*([A-Z0-9][A-Z0-9._\/-]*)/i);
@@ -101,10 +107,11 @@ export function parseInvoiceText(text: string, base: Partial<Invoice>): Invoice 
     .replace(/^\s*(?:Von|Absender|Firma)\s*:?\s*/i, '')
     .trim();
 
-  const foundNettoMwstBrutto = [netto, mwst, brutto].filter(value => value > 0).length;
-  const hinweis = foundNettoMwstBrutto === 2
-    ? 'Nur zwei der drei Summen konnten direkt erkannt werden; Rechencheck bitte manuell prüfen.'
-    : base.verarbeitungsHinweis || '';
+  let hinweis = base.verarbeitungsHinweis || '';
+  if (netto > 0 && brutto > netto && mwst === 0) {
+    mwst = Number((brutto - netto).toFixed(2));
+    hinweis = [hinweis, 'MwSt. rechnerisch ermittelt, bitte prüfen'].filter(Boolean).join('; ');
+  }
 
   return {
     id: base.id || crypto.randomUUID(),
