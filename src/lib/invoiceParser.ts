@@ -34,6 +34,44 @@ function findTaxAmount(text: string): number {
   return 0;
 }
 
+function findNettoAmount(text: string): number {
+  for (const line of text.split(/\r?\n/)) {
+    if (/Zahlungsbedingungen|Zahlbar|Tage\s+netto/i.test(line)) continue;
+    if (!/(?:Netto[- ]*(?:Summe|Betrag)|Nettosumme|Nettobetrag|Zwischensumme|\bNetto\b)/i.test(line)) continue;
+    const match = line.match(/(?:EUR|€)[ \t]*([+-]?\d{1,3}(?:\.\d{3})*,\d{2})|([+-]?\d{1,3}(?:\.\d{3})*,\d{2})/i);
+    if (match) return germanNumber(match[1] || match[2]);
+  }
+  return 0;
+}
+
+function findSupplierName(text: string): string {
+  const badStart = /^(?:PhG:|Geschäftsführer|Registergericht|Komplementär|HRB\b|HRA\b|BIC:|IBAN:|USt(?:\.|-)|Tel\.?|Fax\b)/i;
+  const badParts = /(?:\bPhG:|\bGeschäftsführer|\bRegistergericht|\bKomplementär\b|\bHRA\b|\bHRB\b|\bBIC:|\bIBAN:|\bUSt(?:\.|-)|\bTel\.?|\bFax\b)/i;
+  const candidates: Array<{ name: string; score: number }> = [];
+
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || badStart.test(line)) continue;
+    if (/^(?:Zahlungsbedingungen|gegeben|Zahlbar|Netto|MwSt|USt|Rechnung|Datum|Gesamt|Brutto|IBAN|BIC)\b/i.test(line)) continue;
+
+    const beforeRegister = line.split(/(?:\s{2,}|\s\/\/\s*|\/{2}|Registergericht\b|\bHRA\b|\bHRB\b)/i)[0].trim();
+    const cleaned = beforeRegister
+      .replace(/\s*(?:\/\/|\||\bBIC:|\bIBAN:|\bHRA\b|\bHRB\b|\bUSt(?:\.|-)|\bTel\.?|\bFax\b).*$/i, '')
+      .replace(/^\s*(?:Von|Absender|Firma)\s*:?\s*/i, '')
+      .trim();
+    if (!cleaned || badStart.test(cleaned) || badParts.test(cleaned)) continue;
+
+    if (!/(?:GmbH(?:\s*&\s*Co\.?\s*KG)?|UG(?:\s*\(haftungsbeschränkt\))?|AG|KG|OHG|GbR|e\.\s*K\.)/i.test(cleaned)) continue;
+    let score = 50;
+    if (/^(?:Rechnung|Datum|Netto|MwSt|USt|Betrag|Summe|Gesamt|IBAN|BIC|Kunden|Zahl)/i.test(cleaned)) score -= 40;
+    if (/^\d/.test(cleaned)) score -= 30;
+    candidates.push({ name: cleaned, score });
+  }
+
+  candidates.sort((a, b) => b.score - a.score);
+  return candidates[0]?.name || '';
+}
+
 function addDays(date: string, days: number): string {
   const parsed = new Date(`${date}T12:00:00`);
   if (Number.isNaN(parsed.getTime())) return '';
@@ -90,7 +128,7 @@ export function parseInvoiceText(text: string, base: Partial<Invoice>): Invoice 
   const days = extractPaymentTerm(normalized);
   const faelligkeit = rechnungsDatum && days ? addDays(rechnungsDatum, days) : '';
 
-  let netto = findAmount(normalized, /(?:Netto(?:[-\s]*(?:Summe|Betrag))?|Nettosumme|Nettobetrag|Zwischensumme)\b/i);
+  let netto = findNettoAmount(normalized);
   let mwst = findTaxAmount(normalized);
   const brutto = findAmount(normalized, /(?:Gesamt(?:[-\s]*Betrag)?|Rechnungsbetrag|Endbetrag|Zu\s+zahlen|Brutto(?:[-\s]*Summe)?|Brutto)\b/i);
 
@@ -98,16 +136,18 @@ export function parseInvoiceText(text: string, base: Partial<Invoice>): Invoice 
   const kundenNr = customerMatch?.[1]?.trim() || '';
   const verwendungszweck = invoiceNo ? `${invoiceNo}${kundenNr ? ` KdNr ${kundenNr}` : ''}` : kundenNr ? `KdNr ${kundenNr}` : '';
 
-  const legalLine = text.split(/\r?\n/).map(line => line.trim()).find(line =>
-    !/^(?:Rechnung|Datum|Netto|MwSt|USt|Betrag|Summe|Gesamt|IBAN|BIC|Kunden|Zahl)/i.test(line)
-    && /\b(?:GmbH(?:\s*&\s*Co\.?\s*KG)?|UG(?:\s*\(haftungsbeschränkt\))?|AG|KG|OHG|GbR|e\.\s*K\.)\b/i.test(line)
-  ) || '';
-  const lieferantenName = legalLine
-    .replace(/\s*(?:\/\/|\||,\s*Straße\b|,\s*Str\.?\b).*$/i, '')
-    .replace(/^\s*(?:Von|Absender|Firma)\s*:?\s*/i, '')
-    .trim();
+  const lieferantenName = findSupplierName(text);
 
   let hinweis = base.verarbeitungsHinweis || '';
+  if (netto === brutto && mwst > 0) {
+    const repairedNetto = findNettoAmount(normalized);
+    netto = repairedNetto > 0 && repairedNetto !== brutto
+      ? repairedNetto
+      : Number((brutto - mwst).toFixed(2));
+    if (repairedNetto <= 0 || repairedNetto === brutto) {
+      hinweis = [hinweis, 'Netto rechnerisch repariert, bitte prüfen'].filter(Boolean).join('; ');
+    }
+  }
   if (netto > 0 && brutto > netto && mwst === 0) {
     mwst = Number((brutto - netto).toFixed(2));
     hinweis = [hinweis, 'MwSt. rechnerisch ermittelt, bitte prüfen'].filter(Boolean).join('; ');

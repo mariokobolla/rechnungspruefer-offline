@@ -70,3 +70,27 @@ test('MwSt-Betrag wird aus gängiger Zeile direkt geparst', () => {
   assert.match(xml, /<mwst>57\.00<\/mwst>/);
   assert.match(xml, /<brutto>402\.00<\/brutto>/);
 });
+
+test('Mehrspaltige Fußzeile überschreibt keinen Lieferantenname', () => {
+  const invoice = parseInvoiceText(`Muster Klima GmbH & Co. KG   Raiffeisenbank Beispiel   Registergericht Test
+PhG: Muster Verwaltungs-GmbH BIC: GENODEF1XXX HRA 9999`, {
+    id: 'fiktiv-lieferant', dateiname: 'fiktiv.pdf', hash: 'fiktiv', quelle: 'PDF-Text',
+  });
+  assert.equal(invoice.lieferantenName, 'Muster Klima GmbH & Co. KG');
+  assert.ok(!invoice.lieferantenName.includes('PhG'));
+  assert.ok(!invoice.lieferantenName.includes('BIC'));
+  assert.ok(!invoice.lieferantenName.includes('HRA'));
+});
+
+test('Netto wird nur aus derselben Label-Zeile extrahiert', () => {
+  const invoice = parseInvoiceText(`Netto-Summe   EUR   300,00
+19,00 % USt.   EUR   57,00
+Gesamt-Betrag   EUR   357,00
+Zahlungsbedingungen: 14 Tage netto`, {
+    id: 'fiktiv-netto', dateiname: 'fiktiv.pdf', hash: 'fiktiv', quelle: 'PDF-Text',
+  });
+  assert.equal(invoice.netto, 300);
+  assert.equal(invoice.mwst, 57);
+  assert.equal(invoice.brutto, 357);
+  assert.notEqual(invoice.netto, 357);
+});
