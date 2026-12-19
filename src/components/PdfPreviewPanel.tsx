@@ -13,17 +13,24 @@ interface Props {
 
 export default function PdfPreviewPanel({ invoice, activeField, textIndex }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const viewerRef = useRef<HTMLDivElement>(null);
+  const viewerRef = useRef<HTMLElement>(null);
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
   const magnifierRef = useRef<HTMLCanvasElement>(null);
   const renderTaskRef = useRef<{ cancel: () => void } | null>(null);
   const pdfRef = useRef<pdfjs.PDFDocumentProxy | null>(null);
+  const basePageWidthRef = useRef(600);
+  const fitScaleRef = useRef(1);
+  const zoomDirectionRef = useRef<'up' | 'down'>('up');
+  const zoomPointRef = useRef<{ ratioX: number; ratioY: number; offsetX: number; offsetY: number } | null>(null);
+  const dragRef = useRef<{ x: number; y: number; scrollLeft: number; scrollTop: number; moved: boolean } | null>(null);
   const [pageNumber, setPageNumber] = useState(1);
   const [pageCount, setPageCount] = useState(invoice.pdfPageCount || 1);
   const [zoomPercent, setZoomPercent] = useState(100);
-  const [fit, setFit] = useState(false);
+  const [fitScale, setFitScale] = useState(1);
   const [autoMagnifier, setAutoMagnifier] = useState(true);
   const [canvasSize, setCanvasSize] = useState({ width: 600, height: 800 });
   const [loadingError, setLoadingError] = useState('');
+  const [isDragging, setIsDragging] = useState(false);
 
   const activeValue = (invoice as unknown as Record<string, unknown>)[activeField];
   const hits = useMemo(() => locateFieldInPdf(
@@ -47,6 +54,7 @@ export default function PdfPreviewPanel({ invoice, activeField, textIndex }: Pro
         pdfRef.current = pdf;
         setPageCount(pdf.numPages);
         setPageNumber(1);
+        setZoomPercent(100);
       } catch {
         if (!disposed) setLoadingError('Die PDF-Originaldatei konnte in dieser Sitzung nicht geöffnet werden.');
       }
@@ -61,6 +69,19 @@ export default function PdfPreviewPanel({ invoice, activeField, textIndex }: Pro
   }, [activeField, hits, pageNumber]);
 
   useEffect(() => {
+    const container = scrollContainerRef.current;
+    if (!container) return;
+    const observer = new ResizeObserver(() => {
+      const available = Math.max(260, container.clientWidth - 24);
+      const nextFit = available / Math.max(1, basePageWidthRef.current);
+      fitScaleRef.current = nextFit;
+      setFitScale(nextFit);
+    });
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, [invoice.pdfFile]);
+
+  useEffect(() => {
     let disposed = false;
     const pdf = pdfRef.current;
     const canvas = canvasRef.current;
@@ -71,11 +92,12 @@ export default function PdfPreviewPanel({ invoice, activeField, textIndex }: Pro
         const page = await pdf.getPage(pageNumber);
         if (disposed) return;
         const base = page.getViewport({ scale: 1 });
-        let cssScale = zoomPercent / 100;
-        if (fit) {
-          const available = Math.max(300, (viewerRef.current?.clientWidth || 620) - 24);
-          cssScale = available / base.width;
-        }
+        basePageWidthRef.current = base.width;
+        const available = Math.max(260, (scrollContainerRef.current?.clientWidth || 620) - 24);
+        const nextFit = available / base.width;
+        fitScaleRef.current = nextFit;
+        setFitScale(nextFit);
+        const cssScale = nextFit * (zoomPercent / 100);
         const cssViewport = page.getViewport({ scale: cssScale });
         const dpr = Math.max(1, window.devicePixelRatio || 1);
         const highViewport = page.getViewport({ scale: cssScale * dpr });
@@ -91,6 +113,18 @@ export default function PdfPreviewPanel({ invoice, activeField, textIndex }: Pro
         await task.promise;
         if (disposed) return;
         drawMagnifier(canvas);
+
+        const target = hits?.find(match => match.pageNumber === pageNumber);
+        if (target && scrollContainerRef.current) {
+          const scroll = scrollContainerRef.current;
+          const targetLeft = target.x * cssViewport.width;
+          const targetTop = target.y * cssViewport.height;
+          scroll.scrollTo({
+            left: Math.max(0, targetLeft - scroll.clientWidth / 2),
+            top: Math.max(0, targetTop - scroll.clientHeight / 2),
+            behavior: 'smooth',
+          });
+        }
       } catch (error) {
         if (!disposed && !(error instanceof Error && /cancel/i.test(error.message))) {
           setLoadingError('Die PDF-Seite konnte nicht gerendert werden.');
@@ -101,12 +135,19 @@ export default function PdfPreviewPanel({ invoice, activeField, textIndex }: Pro
       disposed = true;
       renderTaskRef.current?.cancel();
     };
-  }, [pageNumber, zoomPercent, fit, activeField, hits]);
+  }, [pageNumber, zoomPercent, fitScale, activeField, hits]);
 
   useEffect(() => {
-    if (!hit || !viewerRef.current) return;
-    viewerRef.current.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-  }, [hit]);
+    const point = zoomPointRef.current;
+    const scroll = scrollContainerRef.current;
+    if (!point || !scroll) return;
+    scroll.scrollTo({
+      left: Math.max(0, point.ratioX * canvasSize.width - point.offsetX),
+      top: Math.max(0, point.ratioY * canvasSize.height - point.offsetY),
+      behavior: 'smooth',
+    });
+    zoomPointRef.current = null;
+  }, [canvasSize]);
 
   function drawMagnifier(sourceCanvas: HTMLCanvasElement) {
     const target = hits?.find(match => match.pageNumber === pageNumber);
@@ -117,8 +158,6 @@ export default function PdfPreviewPanel({ invoice, activeField, textIndex }: Pro
       if (context) context.clearRect(0, 0, magnifier.width, magnifier.height);
       return;
     }
-    const context = magnifier.getContext('2d');
-    if (!context) return;
     const padding = 0.055;
     const sx = Math.max(0, target.x - padding);
     const sy = Math.max(0, target.y - padding);
@@ -131,6 +170,8 @@ export default function PdfPreviewPanel({ invoice, activeField, textIndex }: Pro
     const zoom = 3;
     magnifier.width = Math.round(cropW * zoom);
     magnifier.height = Math.round(cropH * zoom);
+    const context = magnifier.getContext('2d');
+    if (!context) return;
     context.clearRect(0, 0, magnifier.width, magnifier.height);
     context.imageSmoothingEnabled = true;
     context.imageSmoothingQuality = 'high';
@@ -144,30 +185,77 @@ export default function PdfPreviewPanel({ invoice, activeField, textIndex }: Pro
     context.strokeRect(hx, hy, hw, hh);
   }
 
+  function setZoom(next: number, focusPoint?: { x: number; y: number }) {
+    const scroll = scrollContainerRef.current;
+    if (scroll && focusPoint) {
+      const rect = scroll.getBoundingClientRect();
+      const oldWidth = canvasSize.width || 1;
+      const oldHeight = canvasSize.height || 1;
+      zoomPointRef.current = {
+        ratioX: (scroll.scrollLeft + focusPoint.x - rect.left) / oldWidth,
+        ratioY: (scroll.scrollTop + focusPoint.y - rect.top) / oldHeight,
+        offsetX: focusPoint.x - rect.left,
+        offsetY: focusPoint.y - rect.top,
+      };
+    }
+    setZoomPercent(Math.max(100, Math.min(200, Math.round(next / 25) * 25)));
+  }
+
+  function handleDoubleClick(event: React.MouseEvent<HTMLDivElement>) {
+    if (dragRef.current?.moved) return;
+    if (zoomPercent >= 200) zoomDirectionRef.current = 'down';
+    if (zoomPercent <= 100) zoomDirectionRef.current = 'up';
+    const next = zoomDirectionRef.current === 'down'
+      ? zoomPercent - 25
+      : zoomPercent + 25;
+    if (next >= 200) zoomDirectionRef.current = 'down';
+    if (next <= 100) zoomDirectionRef.current = 'up';
+    setZoom(next, { x: event.clientX, y: event.clientY });
+  }
+
+  function handlePointerDown(event: React.PointerEvent<HTMLDivElement>) {
+    if (event.button !== 0) return;
+    const scroll = scrollContainerRef.current;
+    if (!scroll) return;
+    scroll.setPointerCapture(event.pointerId);
+    dragRef.current = {
+      x: event.clientX,
+      y: event.clientY,
+      scrollLeft: scroll.scrollLeft,
+      scrollTop: scroll.scrollTop,
+      moved: false,
+    };
+    setIsDragging(true);
+  }
+
+  function handlePointerMove(event: React.PointerEvent<HTMLDivElement>) {
+    if (!dragRef.current || !scrollContainerRef.current) return;
+    const dx = event.clientX - dragRef.current.x;
+    const dy = event.clientY - dragRef.current.y;
+    if (Math.abs(dx) + Math.abs(dy) > 3) dragRef.current.moved = true;
+    scrollContainerRef.current.scrollLeft = dragRef.current.scrollLeft - dx;
+    scrollContainerRef.current.scrollTop = dragRef.current.scrollTop - dy;
+  }
+
+  function handlePointerUp(event: React.PointerEvent<HTMLDivElement>) {
+    if (scrollContainerRef.current?.hasPointerCapture(event.pointerId)) {
+      scrollContainerRef.current.releasePointerCapture(event.pointerId);
+    }
+    setIsDragging(false);
+    if (dragRef.current && !dragRef.current.moved) dragRef.current = null;
+    else window.setTimeout(() => { dragRef.current = null; }, 300);
+  }
+
   if (!invoice.pdfFile) {
-    return (
-      <aside className="pdf-panel">
-        <div className="pdf-info-card">
-          <b>Keine PDF-Originaldatei in dieser Sitzung vorhanden</b>
-          <span>Nur strukturierte Daten geladen.</span>
-        </div>
-      </aside>
-    );
+    return <aside className="pdf-panel"><div className="pdf-info-card"><b>Keine PDF-Originaldatei in dieser Sitzung vorhanden</b><span>Nur strukturierte Daten geladen.</span></div></aside>;
   }
 
   const labels: Record<string, string> = {
-    lieferantenName: 'Lieferantenname',
-    iban: 'IBAN',
-    bic: 'BIC',
-    ustIdNr: 'USt-IdNr.',
-    rechnungsNr: 'Rechnungsnummer',
-    rechnungsDatum: 'Rechnungsdatum',
-    faelligkeit: 'Fälligkeit',
-    netto: 'Netto-Betrag',
-    mwst: 'MwSt.-Betrag',
-    brutto: 'Brutto-Betrag',
-    verwendungszweck: 'Verwendungszweck',
+    lieferantenName: 'Lieferantenname', iban: 'IBAN', bic: 'BIC', ustIdNr: 'USt-IdNr.',
+    rechnungsNr: 'Rechnungsnummer', rechnungsDatum: 'Rechnungsdatum', faelligkeit: 'Fälligkeit',
+    netto: 'Netto-Betrag', mwst: 'MwSt.-Betrag', brutto: 'Brutto-Betrag', verwendungszweck: 'Verwendungszweck',
   };
+  const zoomDirection = zoomPercent >= 200 ? '−25 %' : '+25 %';
 
   return (
     <aside className="pdf-panel" ref={viewerRef}>
@@ -176,9 +264,10 @@ export default function PdfPreviewPanel({ invoice, activeField, textIndex }: Pro
         <span>Seite {pageNumber} / {pageCount}</span>
         <button aria-label="Nächste Seite" onClick={() => setPageNumber(value => Math.min(pageCount, value + 1))} disabled={pageNumber >= pageCount}>▶</button>
         <span className="toolbar-divider" />
-        <button aria-label="Verkleinern" onClick={() => { setFit(false); setZoomPercent(value => Math.max(50, value - 10)); }}>−</button>
-        <button onClick={() => setFit(true)}>{fit ? 'Anpassen' : `${zoomPercent} %`}</button>
-        <button aria-label="Vergrößern" onClick={() => { setFit(false); setZoomPercent(value => Math.min(250, value + 10)); }}>+</button>
+        <button aria-label="Verkleinern" onClick={() => setZoom(Math.max(100, zoomPercent - 25))}>−</button>
+        <button title={`Doppelklick: ${zoomDirection}`} onClick={() => setZoom(100)}>Anpassen · 100 %</button>
+        <button aria-label="Vergrößern" onClick={() => setZoom(Math.min(200, zoomPercent + 25))}>+</button>
+        <span className="zoom-value">{zoomPercent} % {zoomDirection === '−25 %' ? '↓' : '↑'}</span>
         <label className="auto-lupe"><input type="checkbox" checked={autoMagnifier} onChange={e => setAutoMagnifier(e.target.checked)} /> Auto-Lupe</label>
       </div>
 
@@ -189,19 +278,19 @@ export default function PdfPreviewPanel({ invoice, activeField, textIndex }: Pro
             : <span>Keine direkte Fundstelle auf der PDF gefunden</span>}
         </div>
       )}
-
       {loadingError && <div className="pdf-error">{loadingError}</div>}
-      <div className="pdf-scroll">
+      <div
+        className={`pdf-scroll select-none ${isDragging ? 'is-dragging' : ''}`}
+        ref={scrollContainerRef}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerUp}
+        onDoubleClick={handleDoubleClick}
+      >
         <div className="pdf-canvas-wrap" style={{ width: canvasSize.width, height: canvasSize.height }}>
           <canvas ref={canvasRef} />
-          {hit && (
-            <div className="pdf-highlight" style={{
-              left: `${hit.x * 100}%`,
-              top: `${hit.y * 100}%`,
-              width: `${hit.w * 100}%`,
-              height: `${hit.h * 100}%`,
-            }} />
-          )}
+          {hit && <div className="pdf-highlight" style={{ left: `${hit.x * 100}%`, top: `${hit.y * 100}%`, width: `${hit.w * 100}%`, height: `${hit.h * 100}%` }} />}
         </div>
       </div>
     </aside>

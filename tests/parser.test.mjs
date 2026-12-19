@@ -94,3 +94,10 @@ Zahlungsbedingungen: 14 Tage netto`, {
   assert.equal(invoice.brutto, 357);
   assert.notEqual(invoice.netto, 357);
 });
+
+test('Lieferantenname wird direkt hinter der Rechtsform abgeschnitten', () => {
+  const invoice = parseInvoiceText(`Muster Klima GmbH & Co. KG Raiffeisenbank Beispiel`, {
+    id: 'fiktiv-lieferant-bank', dateiname: 'fiktiv.pdf', hash: 'fiktiv', quelle: 'PDF-Text',
+  });
+  assert.equal(invoice.lieferantenName, 'Muster Klima GmbH & Co. KG');
+});

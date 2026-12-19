@@ -3,6 +3,24 @@ import type { PdfTextLine, PdfTextItem } from './types';
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url).toString();
 
+export function pdfItemBoxToNormalizedTopLeft(
+  baselineX: number,
+  baselineY: number,
+  itemWidth: number,
+  fontHeight: number,
+  pageWidth: number,
+  pageHeight: number,
+): { x: number; y: number; w: number; h: number } {
+  const x = Math.max(0, baselineX / pageWidth);
+  const y = Math.max(0, (pageHeight - (baselineY + fontHeight)) / pageHeight);
+  return {
+    x,
+    y,
+    w: Math.max(0.001, itemWidth / pageWidth),
+    h: Math.max(0.001, fontHeight / pageHeight),
+  };
+}
+
 export async function extractPdf(file: File): Promise<{ text: string; attachments: Map<string, string>; pdfUrl: string; textIndex: PdfTextLine[]; pageCount: number }> {
   const buffer = await file.arrayBuffer();
   const pdf = await pdfjs.getDocument({ data: buffer.slice(0) }).promise;
@@ -26,13 +44,21 @@ export async function extractPdf(file: File): Promise<{ text: string; attachment
       .filter(item => 'str' in item && 'transform' in item)
       .map(item => {
         const textItem = item as unknown as { str: string; transform: number[]; width?: number };
-        const point = viewport.convertToViewportPoint(textItem.transform[4], textItem.transform[5]);
+        const fontHeight = Math.max(1, Math.abs(textItem.transform[3]) || 10);
+        const box = pdfItemBoxToNormalizedTopLeft(
+          textItem.transform[4],
+          textItem.transform[5],
+          Math.max(textItem.width || 0, textItem.str.length * 1),
+          fontHeight,
+          viewport.width,
+          viewport.height,
+        );
         return {
           str: textItem.str,
-          x: point[0],
-          y: point[1],
-          w: Math.max(textItem.width || 0, textItem.str.length * 1),
-          h: Math.max(Math.abs(textItem.transform[3]) || 10, 10),
+          x: box.x * viewport.width,
+          y: box.y * viewport.height,
+          w: box.w * viewport.width,
+          h: box.h * viewport.height,
         };
       })
       .sort((a, b) => b.y - a.y || a.x - b.x);

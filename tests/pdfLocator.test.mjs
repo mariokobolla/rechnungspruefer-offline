@@ -1,5 +1,6 @@
 import { assert, test } from 'vitest';
 import { locateFieldInPdf } from '../src/lib/pdfLocator.ts';
+import { pdfItemBoxToNormalizedTopLeft } from '../src/lib/pdfExtract.ts';
 
 const invoice = {
   id: 'fiktiv', dateiname: 'fiktiv.pdf', hash: 'fiktiv', quelle: 'PDF-Text',
@@ -41,4 +42,10 @@ test('PDF-Locator findet USt-IdNr. mit Leerzeichen', () => {
   const hit = locateFieldInPdf('ustIdNr', 'DE123456789', invoice, textIndex);
   assert.ok(hit);
   assert.equal(hit[0].pageNumber, 1);
+});
+
+test('PDF-Basislinie wird mit Texthöhe oberhalb der Baseline normalisiert', () => {
+  const box = pdfItemBoxToNormalizedTopLeft(40, 200, 120, 12, 800, 800);
+  assert.equal(box.y, 0.735);
+  assert.ok(box.y < 0.75);
 });

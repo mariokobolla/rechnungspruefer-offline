@@ -55,10 +55,12 @@ function findSupplierName(text: string): string {
     if (/^(?:Zahlungsbedingungen|gegeben|Zahlbar|Netto|MwSt|USt|Rechnung|Datum|Gesamt|Brutto|IBAN|BIC)\b/i.test(line)) continue;
 
     const beforeRegister = line.split(/(?:\s{2,}|\s\/\/\s*|\/{2}|Registergericht\b|\bHRA\b|\bHRB\b)/i)[0].trim();
-    const cleaned = beforeRegister
+    let cleaned = beforeRegister
       .replace(/\s*(?:\/\/|\||\bBIC:|\bIBAN:|\bHRA\b|\bHRB\b|\bUSt(?:\.|-)|\bTel\.?|\bFax\b).*$/i, '')
       .replace(/^\s*(?:Von|Absender|Firma)\s*:?\s*/i, '')
       .trim();
+    const legalForm = cleaned.match(/GmbH\s*&\s*Co\.?\s*KG|UG\s*\(haftungsbeschränkt\)|GmbH|UG|AG|e\.\s*K\.|OHG|KG|GbR/i);
+    if (legalForm) cleaned = cleaned.slice(0, (legalForm.index || 0) + legalForm[0].length).trim();
     if (!cleaned || badStart.test(cleaned) || badParts.test(cleaned)) continue;
 
     if (!/(?:GmbH(?:\s*&\s*Co\.?\s*KG)?|UG(?:\s*\(haftungsbeschränkt\))?|AG|KG|OHG|GbR|e\.\s*K\.)/i.test(cleaned)) continue;
