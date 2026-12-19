@@ -20,6 +20,7 @@ export interface Invoice {
   kreditorenNr: string;
   kontoinhaber: string;
   verarbeitungsHinweis: string;
+  gefundenIbans: Array<{ iban: string; bic: string }>;
   pdfUrl?: string;
 }
 

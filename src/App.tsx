@@ -59,6 +59,7 @@ export default function App() {
             brutto: Number(data.brutto || 0), waehrung: String(data.waehrung || 'EUR'), iban: String(data.iban || ''),
             bic: String(data.bic || ''), ustIdNr: String(data.ustIdNr || ''), lieferantenName: String(data.lieferantenName || ''),
             verwendungszweck: String(data.rechnungsNr || ''), kreditorenNr: '', kontoinhaber: '', verarbeitungsHinweis: '',
+            gefundenIbans: data.iban ? [{ iban: String(data.iban), bic: String(data.bic || '') }] : [],
           };
           addInvoice(invoice); continue;
         }
@@ -80,7 +81,8 @@ export default function App() {
             faelligkeit: String(data.faelligkeit || ''), netto: Number(data.netto || 0), mwst: Number(data.mwst || 0),
             brutto: Number(data.brutto || 0), waehrung: String(data.waehrung || 'EUR'), iban: String(data.iban || ''),
             bic: String(data.bic || ''), ustIdNr: String(data.ustIdNr || ''), lieferantenName: String(data.lieferantenName || ''),
-            verwendungszweck: String(data.rechnungsNr || ''), kreditorenNr: '', kontoinhaber: '', verarbeitungsHinweis: '', pdfUrl: extracted.pdfUrl };
+            verwendungszweck: String(data.rechnungsNr || ''), kreditorenNr: '', kontoinhaber: '', verarbeitungsHinweis: '',
+            gefundenIbans: data.iban ? [{ iban: String(data.iban), bic: String(data.bic || '') }] : [], pdfUrl: extracted.pdfUrl };
           addInvoice(invoice); continue;
         }
       }
@@ -184,6 +186,7 @@ export default function App() {
         waehrung: value('waehrung') || 'EUR', iban: value('iban'), bic: value('bic'), ustIdNr: value('ustIdNr'),
         lieferantenName: value('lieferantenName'), verwendungszweck: value('verwendungszweck'),
         kreditorenNr: value('kreditorenNr'), kontoinhaber: value('kontoinhaber'), verarbeitungsHinweis: '',
+        gefundenIbans: value('iban') ? [{ iban: value('iban'), bic: value('bic') }] : [],
       };
       addInvoice(invoice);
     }
@@ -250,6 +253,16 @@ export default function App() {
                   <h2>Rechnungsdaten</h2>
                   {Object.entries(ocrProgress).length > 0 && <div className="ocr">OCR-Fortschritt: {Object.values(ocrProgress).map(v => v < 0 ? 'Dateien fehlen / fehlgeschlagen' : `${v}%`).join(', ')}</div>}
                   {selected.verarbeitungsHinweis && <div className={selected.verarbeitungsHinweis.includes('Abweichende') ? 'warning red' : 'warning'}>{selected.verarbeitungsHinweis}</div>}
+                  {selected.gefundenIbans.length > 1 && (
+                    <label>Gefundene IBAN auswählen
+                      <select value={selected.iban} onChange={e => {
+                        const entry = selected.gefundenIbans.find(item => item.iban === e.target.value);
+                        updateInvoice({ iban: e.target.value, bic: entry?.bic || selected.bic });
+                      }}>
+                        {selected.gefundenIbans.map(entry => <option key={entry.iban} value={entry.iban}>{entry.iban}{entry.bic ? ` – ${entry.bic}` : ''}</option>)}
+                      </select>
+                    </label>
+                  )}
                   <div className="fields">
                     {([
                       ['rechnungsNr', 'Rechnungsnummer'], ['rechnungsDatum', 'Rechnungsdatum'], ['faelligkeit', 'Fälligkeit'],

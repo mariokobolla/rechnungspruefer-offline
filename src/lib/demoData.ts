@@ -13,6 +13,7 @@ export function demoInvoices(): Invoice[] {
     rechnungsNr: nr, rechnungsDatum: '2026-12-01', faelligkeit: '2026-12-31', netto, mwst, brutto,
     waehrung: 'EUR', iban, bic: 'COBADEFFXXX', ustIdNr: creditor === '100001' ? 'DE123456789' : 'DE987654321',
     lieferantenName: name, verwendungszweck: nr, kreditorenNr: creditor, kontoinhaber: name,
+    gefundenIbans: [{ iban, bic: 'COBADEFFXXX' }],
     verarbeitungsHinweis: '',
   });
   return [

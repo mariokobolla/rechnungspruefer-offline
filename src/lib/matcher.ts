@@ -19,8 +19,10 @@ function similarity(a: string, b: string): number {
 
 export function matchCreditor(invoice: Invoice, creditors: Creditor[]): { creditor?: Creditor; warning?: string } {
   if (!creditors.length) return {};
-  const iban = normalizeIban(invoice.iban);
-  let creditor = creditors.find(c => normalizeIban(c.iban) === iban);
+  const ibans = (invoice.gefundenIbans?.length
+    ? invoice.gefundenIbans.map(entry => normalizeIban(entry.iban))
+    : [normalizeIban(invoice.iban)]).filter(Boolean);
+  let creditor = creditors.find(c => ibans.includes(normalizeIban(c.iban)));
   if (!creditor && invoice.ustIdNr) creditor = creditors.find(c => c.ustIdNr.replace(/\s/g, '').toUpperCase() === invoice.ustIdNr.replace(/\s/g, '').toUpperCase());
   if (!creditor && invoice.lieferantenName) {
     let best = 0;
@@ -30,7 +32,8 @@ export function matchCreditor(invoice: Invoice, creditors: Creditor[]): { credit
     }
   }
   if (!creditor) return {};
-  const warning = iban && normalizeIban(creditor.iban) !== iban
+  const matchesStammdatenIban = ibans.some(iban => normalizeIban(creditor.iban) === iban);
+  const warning = ibans.length > 0 && !matchesStammdatenIban
     ? 'Achtung: Abweichende IBAN – möglichen Betrug/Änderung prüfen!'
     : undefined;
   return { creditor, warning };

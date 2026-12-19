@@ -19,7 +19,31 @@ export async function extractPdf(file: File): Promise<{ text: string; attachment
   for (let i = 1; i <= pdf.numPages; i++) {
     const page = await pdf.getPage(i);
     const content = await page.getTextContent();
-    text += content.items.map(item => 'str' in item ? item.str : '').join(' ') + '\n';
+    const positioned = content.items
+      .filter(item => 'str' in item && 'transform' in item)
+      .map(item => {
+        const textItem = item as unknown as { str: string; transform: number[] };
+        return { str: textItem.str, x: textItem.transform[4], y: textItem.transform[5] };
+      })
+      .sort((a, b) => b.y - a.y || a.x - b.x);
+    const lines: Array<Array<{ str: string; x: number; y: number }>> = [];
+    for (const item of positioned) {
+      const line = lines.find(items => Math.abs(items[0].y - item.y) <= 3);
+      if (line) line.push(item);
+      else lines.push([item]);
+    }
+    for (const line of lines) {
+      line.sort((a, b) => a.x - b.x);
+      let lineText = '';
+      let previousRight = 0;
+      for (const item of line) {
+        if (lineText && item.x > previousRight + 2) lineText += ' ';
+        else if (lineText) lineText += ' ';
+        lineText += item.str;
+        previousRight = item.x + item.str.length;
+      }
+      text += lineText.trim() + '\n';
+    }
   }
   return { text, attachments, pdfUrl: URL.createObjectURL(file) };
 }
