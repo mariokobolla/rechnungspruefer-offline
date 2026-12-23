@@ -102,7 +102,8 @@ export function extractInvoiceNumber(text: string): string {
 }
 
 export function parseInvoiceText(text: string, base: Partial<Invoice>): Invoice {
-  const ibans = extractValidIbans(text);
+  const lastschrift = /\b(?:SEPA[- ]?(?:Basis|Firmen)?[- ]?)?Lastschrift\b/i.test(text);
+  const ibans = lastschrift ? [] : extractValidIbans(text);
   const bicMatches = [...text.matchAll(/\bBIC\b[\s:]*([A-Z]{4}[A-Z]{2}[A-Z0-9]{2}(?:[A-Z0-9]{3})?)/gi)];
   const bic = bicMatches[0]?.[1]?.toUpperCase() || '';
   const gefundenIbans = ibans.map((iban, index) => {
@@ -166,12 +167,14 @@ export function parseInvoiceText(text: string, base: Partial<Invoice>): Invoice 
     netto,
     mwst,
     brutto,
-    waehrung: text.match(/\b(EUR|€)\b/i) ? 'EUR' : '',
+    waehrung: /\b(?:EUR|Euro)\b|€/i.test(text) ? 'EUR' : '',
     iban: ibans[0] || '',
     bic,
     ustIdNr,
     lieferantenName,
     verwendungszweck,
+    zahlungsart: lastschrift ? 'lastschrift' : undefined,
+    steuerhinweis: /Reverse[\s-]*Charge|Steuerschuldnerschaft des Leistungsempfängers/i.test(text) ? 'reverse-charge' : undefined,
     kreditorenNr: '',
     kontoinhaber: '',
     verarbeitungsHinweis: hinweis,

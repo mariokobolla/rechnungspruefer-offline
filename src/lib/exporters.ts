@@ -13,13 +13,23 @@ export function invoiceXml(invoice: Invoice): string {
   return `<?xml version="1.0" encoding="UTF-8"?>
 <rechnungspruefer>
   <meta><dateiname>${escapeXml(invoice.dateiname)}</dateiname><sha256>${escapeXml(invoice.hash)}</sha256><quelle>${escapeXml(invoice.quelle)}</quelle></meta>
-  <kreditor><kreditorenNr>${escapeXml(invoice.kreditorenNr)}</kreditorenNr><lieferantenName>${escapeXml(invoice.lieferantenName)}</lieferantenName><iban>${escapeXml(invoice.iban)}</iban><bic>${escapeXml(invoice.bic)}</bic><ustIdNr>${escapeXml(invoice.ustIdNr)}</ustIdNr></kreditor>
-  <zahlung><rechnungsNr>${escapeXml(invoice.rechnungsNr)}</rechnungsNr><rechnungsDatum>${escapeXml(invoice.rechnungsDatum)}</rechnungsDatum><faelligkeit>${escapeXml(invoice.faelligkeit)}</faelligkeit><netto>${formatMoney(invoice.netto)}</netto><mwst>${formatMoney(invoice.mwst)}</mwst><brutto>${formatMoney(invoice.brutto)}</brutto><waehrung>${escapeXml(invoice.waehrung)}</waehrung><kontoinhaber>${escapeXml(invoice.kontoinhaber)}</kontoinhaber><verwendungszweck>${escapeXml(invoice.verwendungszweck)}</verwendungszweck></zahlung>
+  <kreditor><kreditorenNr>${escapeXml(invoice.kreditorenNr)}</kreditorenNr><lieferantenName>${escapeXml(invoice.lieferantenName)}</lieferantenName><iban>${escapeXml(invoice.zahlungsart === 'lastschrift' ? '' : invoice.iban)}</iban><bic>${escapeXml(invoice.zahlungsart === 'lastschrift' ? '' : invoice.bic)}</bic><ustIdNr>${escapeXml(invoice.ustIdNr)}</ustIdNr></kreditor>
+  <zahlung><rechnungsNr>${escapeXml(invoice.rechnungsNr)}</rechnungsNr><rechnungsDatum>${escapeXml(invoice.rechnungsDatum)}</rechnungsDatum><faelligkeit>${escapeXml(invoice.faelligkeit)}</faelligkeit><netto>${formatMoney(invoice.netto)}</netto><mwst>${formatMoney(invoice.mwst)}</mwst><brutto>${formatMoney(invoice.brutto)}</brutto><waehrung>${escapeXml(invoice.waehrung)}</waehrung><kontoinhaber>${escapeXml(invoice.kontoinhaber)}</kontoinhaber><verwendungszweck>${escapeXml(invoice.verwendungszweck)}</verwendungszweck>${invoice.zahlungsart ? `<zahlungsart>${escapeXml(invoice.zahlungsart)}</zahlungsart>` : ''}${invoice.steuerhinweis ? `<steuerhinweis>${escapeXml(invoice.steuerhinweis)}</steuerhinweis>` : ''}</zahlung>
   <buchhaltung><status>noch offen</status></buchhaltung>
 </rechnungspruefer>`;
 }
 
 export function invoiceMarkdown(invoice: Invoice): string {
+  if (invoice.zahlungsart === 'lastschrift') {
+    return `# Lastschrift: ${invoice.rechnungsNr || invoice.dateiname}
+
+**Betrag:** ${invoice.brutto.toFixed(2)} ${invoice.waehrung || 'EUR'}
+**Fälligkeit:** ${invoice.faelligkeit || 'Nicht angegeben'}
+${invoice.steuerhinweis === 'reverse-charge' ? '\nReverse Charge: Steuerschuldnerschaft des Leistungsempfängers prüfen.\n' : ''}
+Der Betrag wird eingezogen. Keine Überweisung anhand dieser Rechnung veranlassen.
+Originalbeleg und Lastschrift manuell prüfen.
+`;
+  }
   return `# Überweisungsvorlage: ${invoice.rechnungsNr || invoice.dateiname}
 
 **Kontoinhaber:** ${invoice.kontoinhaber || 'Nicht zugeordnet'}  
@@ -27,7 +37,7 @@ export function invoiceMarkdown(invoice: Invoice): string {
 **BIC:** ${invoice.bic}  
 **Betrag:** ${invoice.brutto.toFixed(2)} ${invoice.waehrung || 'EUR'}  
 **Verwendungszweck:** ${invoice.verwendungszweck}
-
+${invoice.steuerhinweis === 'reverse-charge' ? '\nReverse Charge: Steuerschuldnerschaft des Leistungsempfängers prüfen.\n' : ''}
 ## Prüf-Checkliste
 - [ ] Originalbeleg manuell geprüft
 - [ ] Kontoinhaber per VoP bestätigt

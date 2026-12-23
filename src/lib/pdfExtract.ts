@@ -26,15 +26,15 @@ export async function extractPdf(file: File): Promise<{ text: string; attachment
   const pdf = await pdfjs.getDocument({ data: buffer.slice(0) }).promise;
   const textIndex: PdfTextLine[] = [];
   const attachments = new Map<string, string>();
-  try {
-    const items = await pdf.getAttachments();
-    if (items) {
-      for (const [name, item] of Object.entries(items)) {
-        const bytes = (item as { content: Uint8Array }).content;
-        attachments.set(name, new TextDecoder('utf-8').decode(bytes));
-      }
+  const items = await pdf.getAttachments();
+  if (items) {
+    for (const [id, item] of items) {
+      if (!/\.xml$/i.test(item.filename)) continue;
+      const bytes = item.content ?? await pdf.getAttachmentContent(id);
+      if (!bytes) throw new Error(`PDF-Anhang ${item.filename} konnte nicht gelesen werden.`);
+      attachments.set(item.filename, new TextDecoder('utf-8').decode(bytes));
     }
-  } catch { /* Kein Anhang */ }
+  }
   let text = '';
   for (let i = 1; i <= pdf.numPages; i++) {
     const page = await pdf.getPage(i);

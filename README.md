@@ -22,6 +22,13 @@ Alternativ kann der erzeugte Ordner `dist/` auf einen beliebigen lokalen statisc
 
 Die Vite-Konfiguration verwendet `base: './'`, damit relative Pfade sowohl unter `https://<nutzer>.github.io/<repository>/` als auch auf einem lokalen Webserver funktionieren.
 
+## Rechnungsimport
+
+Rechnungen können als PDF oder als strukturierte CII-/UBL-XML importiert werden. Bei PDF-Rechnungen mit Factur-X-/ZUGFeRD-Anhang werden die strukturierten Daten bevorzugt; ohne erkannten Anhang erfolgt die Texterkennung. Nicht unterstützte oder fehlerhafte Rechnungs-XML wird beim Import gemeldet.
+
+Erkannte Lastschriften werden als solche gekennzeichnet: Ein Zahlerkonto wird nicht als Empfänger-IBAN übernommen und der Markdown-Export ist keine Überweisungsvorlage. Angaben und Zahlungsart müssen dennoch stets am Originalbeleg geprüft werden.
+Eine erkannte Reverse-Charge-Kategorie wird ebenfalls angezeigt und im Export gekennzeichnet.
+
 ## Datenschutz und Offline-Betrieb
 
 - PDF-Texte, XML-Inhalte und Stammdaten werden nicht an einen Server gesendet.
@@ -68,5 +75,5 @@ Jede Rechnung erzeugt eine UTF-8-XML-Datei mit:
 
 - `<meta>`: Dateiname, SHA-256 und Extraktionsquelle
 - `<kreditor>`: Kreditoren-ID, Lieferantenname, IBAN, BIC und USt-IdNr.
-- `<zahlung>`: Rechnungsnummer, Daten, Netto/MwSt/Brutto, Währung, Kontoinhaber und Verwendungszweck
+- `<zahlung>`: Rechnungsnummer, Daten, Netto/MwSt/Brutto, Währung, Kontoinhaber, Verwendungszweck und gegebenenfalls Zahlungsart `lastschrift` oder Steuerhinweis `reverse-charge`
 - `<buchhaltung><status>`: aktueller Abgleichstatus

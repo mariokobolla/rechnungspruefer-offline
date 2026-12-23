@@ -17,6 +17,8 @@ export interface Invoice {
   ustIdNr: string;
   lieferantenName: string;
   verwendungszweck: string;
+  zahlungsart?: 'lastschrift';
+  steuerhinweis?: 'reverse-charge';
   kreditorenNr: string;
   kontoinhaber: string;
   verarbeitungsHinweis: string;

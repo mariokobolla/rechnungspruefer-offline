@@ -19,6 +19,19 @@ const tabs = [
   { id: 'abgleich', label: 'Buchhaltungs-Abgleich', icon: Scale },
 ] as const;
 
+function invoiceFromXml(data: Partial<Invoice>, file: File, hash: string, quelle: Invoice['quelle']): Invoice {
+  return {
+    id: crypto.randomUUID(), dateiname: file.name, hash, quelle,
+    rechnungsNr: data.rechnungsNr || '', rechnungsDatum: data.rechnungsDatum || '',
+    faelligkeit: data.faelligkeit || '', netto: data.netto ?? 0, mwst: data.mwst ?? 0,
+    brutto: data.brutto ?? 0, waehrung: data.waehrung || '', iban: data.iban || '',
+    bic: data.bic || '', ustIdNr: data.ustIdNr || '', lieferantenName: data.lieferantenName || '',
+    verwendungszweck: data.verwendungszweck || '', zahlungsart: data.zahlungsart, steuerhinweis: data.steuerhinweis,
+    kreditorenNr: '', kontoinhaber: '', verarbeitungsHinweis: '',
+    gefundenIbans: data.iban ? [{ iban: data.iban, bic: data.bic || '' }] : [],
+  };
+}
+
 export default function App() {
   const [active, setActive] = useState<(typeof tabs)[number]['id']>('rechnungen');
   const [invoices, setInvoices] = useState<Invoice[]>([]);
@@ -31,6 +44,7 @@ export default function App() {
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('Alle');
   const [activeField, setActiveField] = useState('');
+  const [importErrors, setImportErrors] = useState<string[]>([]);
 
   useEffect(() => {
     const saved = localStorage.getItem('rechnungspruefer-creditors');
@@ -48,63 +62,53 @@ export default function App() {
   }, [invoices]);
 
   async function processFiles(files: FileList) {
+    setImportErrors([]);
     for (const file of Array.from(files)) {
       if (!/\.(pdf|xml)$/i.test(file.name)) continue;
-      if (/\.xml$/i.test(file.name)) {
-        const parsed = parseInvoiceXml(await file.text());
-        if (parsed.found) {
-          const data = parsed.invoice || {};
-          const invoice: Invoice = {
-            id: crypto.randomUUID(), dateiname: file.name, hash: await sha256(file), quelle: 'XML',
-            rechnungsNr: String(data.rechnungsNr || ''), rechnungsDatum: String(data.rechnungsDatum || ''),
-            faelligkeit: String(data.faelligkeit || ''), netto: Number(data.netto || 0), mwst: Number(data.mwst || 0),
-            brutto: Number(data.brutto || 0), waehrung: String(data.waehrung || 'EUR'), iban: String(data.iban || ''),
-            bic: String(data.bic || ''), ustIdNr: String(data.ustIdNr || ''), lieferantenName: String(data.lieferantenName || ''),
-            verwendungszweck: String(data.rechnungsNr || ''), kreditorenNr: '', kontoinhaber: '', verarbeitungsHinweis: '',
-            gefundenIbans: data.iban ? [{ iban: String(data.iban), bic: String(data.bic || '') }] : [],
-          };
+      let pdfUrl = '';
+      try {
+        if (/\.xml$/i.test(file.name)) {
+          const parsed = parseInvoiceXml(await file.text());
+          if (!parsed.found || !parsed.invoice) throw new Error('Ungültige oder nicht unterstützte Rechnungs-XML.');
+          addInvoice(invoiceFromXml(parsed.invoice, file, await sha256(file), 'XML'));
+          continue;
+        }
+        const hash = await sha256(file);
+        const extracted = await extractPdf(file);
+        pdfUrl = extracted.pdfUrl;
+        let invoice: Invoice;
+        let source: Invoice['quelle'] = 'PDF-Text';
+        let text = extracted.text;
+        const preferred = ['factur-x.xml', 'zugferd-invoice.xml', 'xrechnung.xml'];
+        const attachmentName = preferred.find(name => Array.from(extracted.attachments.keys()).some(k => k.toLowerCase().includes(name)));
+        if (attachmentName) {
+          const actualName = Array.from(extracted.attachments.keys()).find(k => k.toLowerCase().includes(attachmentName))!;
+          const parsed = parseInvoiceXml(extracted.attachments.get(actualName) || '');
+          if (!parsed.found || !parsed.invoice) throw new Error(`Ungültige oder nicht unterstützte Rechnungs-XML im PDF-Anhang ${actualName}.`);
+          invoice = { ...invoiceFromXml(parsed.invoice, file, hash, 'ZUGFeRD'),
+            pdfUrl, pdfFile: file, textIndex: extracted.textIndex, pdfPageCount: extracted.pageCount };
           addInvoice(invoice); continue;
         }
-      }
-      const hash = await sha256(file);
-      const extracted = await extractPdf(file);
-      let invoice: Invoice;
-      let source: Invoice['quelle'] = 'PDF-Text';
-      let text = extracted.text;
-      const preferred = ['factur-x.xml', 'zugferd-invoice.xml', 'ZUGFeRD-invoice.xml', 'xrechnung.xml'];
-      const attachmentName = preferred.find(name => Array.from(extracted.attachments.keys()).some(k => k.toLowerCase().includes(name.toLowerCase())));
-      if (attachmentName) {
-        const actualName = Array.from(extracted.attachments.keys()).find(k => k.toLowerCase().includes(attachmentName.toLowerCase()))!;
-        const parsed = parseInvoiceXml(extracted.attachments.get(actualName) || '');
-        if (parsed.found) {
-          const data = parsed.invoice || {};
-          invoice = { id: crypto.randomUUID(), dateiname: file.name, hash, quelle: 'ZUGFeRD',
-            rechnungsNr: String(data.rechnungsNr || ''), rechnungsDatum: String(data.rechnungsDatum || ''),
-            faelligkeit: String(data.faelligkeit || ''), netto: Number(data.netto || 0), mwst: Number(data.mwst || 0),
-            brutto: Number(data.brutto || 0), waehrung: String(data.waehrung || 'EUR'), iban: String(data.iban || ''),
-            bic: String(data.bic || ''), ustIdNr: String(data.ustIdNr || ''), lieferantenName: String(data.lieferantenName || ''),
-            verwendungszweck: String(data.rechnungsNr || ''), kreditorenNr: '', kontoinhaber: '', verarbeitungsHinweis: '',
-            gefundenIbans: data.iban ? [{ iban: String(data.iban), bic: String(data.bic || '') }] : [],
-            pdfUrl: extracted.pdfUrl, pdfFile: file, textIndex: extracted.textIndex, pdfPageCount: extracted.pageCount };
-          addInvoice(invoice); continue;
+        if (text.trim().length < 40) {
+          source = 'OCR';
+          try {
+            const canvas = await renderPdfPage(file);
+            text = await ocrCanvas(canvas, percent => setOcrProgress(old => ({ ...old, [file.name]: percent })));
+          } catch {
+            text = '';
+            setOcrProgress(old => ({ ...old, [file.name]: -1 }));
+          }
         }
+        invoice = parseInvoiceText(text, { id: crypto.randomUUID(), dateiname: file.name, hash, quelle: source, pdfUrl });
+        invoice.pdfFile = file;
+        invoice.textIndex = extracted.textIndex;
+        invoice.pdfPageCount = extracted.pageCount;
+        if (!text.trim()) invoice.verarbeitungsHinweis = 'OCR-Dateien fehlen oder OCR konnte nicht ausgeführt werden.';
+        addInvoice(invoice);
+      } catch (error) {
+        if (pdfUrl) URL.revokeObjectURL(pdfUrl);
+        setImportErrors(old => [...old, `${file.name}: ${error instanceof Error ? error.message : String(error)}`]);
       }
-      if (text.trim().length < 40) {
-        source = 'OCR';
-        try {
-          const canvas = await renderPdfPage(file);
-          text = await ocrCanvas(canvas, percent => setOcrProgress(old => ({ ...old, [file.name]: percent })));
-        } catch {
-          text = '';
-          setOcrProgress(old => ({ ...old, [file.name]: -1 }));
-        }
-      }
-      invoice = parseInvoiceText(text, { id: crypto.randomUUID(), dateiname: file.name, hash, quelle: source, pdfUrl: extracted.pdfUrl });
-      invoice.pdfFile = file;
-      invoice.textIndex = extracted.textIndex;
-      invoice.pdfPageCount = extracted.pageCount;
-      if (!text.trim()) invoice.verarbeitungsHinweis = 'OCR-Dateien fehlen oder OCR konnte nicht ausgeführt werden.';
-      addInvoice(invoice);
     }
   }
 
@@ -114,7 +118,7 @@ export default function App() {
       if (withMatch.creditor) {
         invoice.kreditorenNr = withMatch.creditor.kreditorenNr;
         invoice.kontoinhaber = withMatch.creditor.kontoinhaber;
-        if (withMatch.warning) invoice.verarbeitungsHinweis = withMatch.warning;
+        if (withMatch.warning) invoice.verarbeitungsHinweis = [invoice.verarbeitungsHinweis, withMatch.warning].filter(Boolean).join(' ');
       }
       const duplicate = old.some(i => i.hash === invoice.hash || (i.rechnungsNr && i.rechnungsNr === invoice.rechnungsNr && i.kreditorenNr === invoice.kreditorenNr));
       if (duplicate) invoice.verarbeitungsHinweis = [invoice.verarbeitungsHinweis, 'Mögliche Dublette erkannt.'].filter(Boolean).join(' ');
@@ -186,13 +190,15 @@ export default function App() {
       const doc = new DOMParser().parseFromString(await file.text(), 'application/xml');
       const value = (tag: string) => doc.querySelector(tag)?.textContent || '';
       const invoice: Invoice = {
-        id: crypto.randomUUID(), dateiname: file.name, hash: '', quelle: 'XML',
+        id: crypto.randomUUID(), dateiname: file.name, hash: await sha256(file), quelle: 'XML',
         rechnungsNr: value('rechnungsNr'), rechnungsDatum: value('rechnungsDatum'), faelligkeit: value('faelligkeit'),
         netto: Number(value('netto')), mwst: Number(value('mwst')), brutto: Number(value('brutto')),
-        waehrung: value('waehrung') || 'EUR', iban: value('iban'), bic: value('bic'), ustIdNr: value('ustIdNr'),
+        waehrung: value('waehrung') || 'EUR', iban: value('zahlungsart') === 'lastschrift' ? '' : value('iban'), bic: value('zahlungsart') === 'lastschrift' ? '' : value('bic'), ustIdNr: value('ustIdNr'),
         lieferantenName: value('lieferantenName'), verwendungszweck: value('verwendungszweck'),
+        zahlungsart: value('zahlungsart') === 'lastschrift' ? 'lastschrift' : undefined,
+        steuerhinweis: value('steuerhinweis') === 'reverse-charge' ? 'reverse-charge' : undefined,
         kreditorenNr: value('kreditorenNr'), kontoinhaber: value('kontoinhaber'), verarbeitungsHinweis: '',
-        gefundenIbans: value('iban') ? [{ iban: value('iban'), bic: value('bic') }] : [],
+        gefundenIbans: value('zahlungsart') !== 'lastschrift' && value('iban') ? [{ iban: value('iban'), bic: value('bic') }] : [],
       };
       addInvoice(invoice);
     }
@@ -209,7 +215,7 @@ export default function App() {
     invoices.forEach(invoice => {
       if (invoice.pdfUrl) URL.revokeObjectURL(invoice.pdfUrl);
     });
-    setInvoices([]); setCreditors([]); setAccounting([]); setSelectedId(''); setActiveField('');
+    setInvoices([]); setCreditors([]); setAccounting([]); setSelectedId(''); setActiveField(''); setImportErrors([]);
     localStorage.removeItem('rechnungspruefer-creditors');
   }
 
@@ -236,6 +242,7 @@ export default function App() {
 
       <main>
         <div className="disclaimer">Prototyp zur Prüfung &amp; Überweisungsvorbereitung – vor jeder Überweisung manuell gegen Originalbeleg prüfen. Original-PDFs werden niemals verändert (GoBD).</div>
+        {importErrors.map((error, index) => <div className="warning red" role="alert" key={index}>{error}</div>)}
 
         {active === 'rechnungen' && (
           <section className="grid">
@@ -262,6 +269,8 @@ export default function App() {
                   <h2>Rechnungsdaten</h2>
                   <div className="field-tip">Tipp: Feld anklicken oder mit Tab wechseln – rechts springt die Lupe direkt zur passenden Stelle in der PDF.</div>
                   {Object.entries(ocrProgress).length > 0 && <div className="ocr">OCR-Fortschritt: {Object.values(ocrProgress).map(v => v < 0 ? 'Dateien fehlen / fehlgeschlagen' : `${v}%`).join(', ')}</div>}
+                  {selected.zahlungsart === 'lastschrift' && <div className="warning red">Lastschrift: Der Betrag wird eingezogen. Keine Überweisung anhand dieser Rechnung veranlassen.</div>}
+                  {selected.steuerhinweis === 'reverse-charge' && <div className="warning">Reverse Charge: Steuerschuldnerschaft des Leistungsempfängers prüfen.</div>}
                   {selected.verarbeitungsHinweis && <div className={selected.verarbeitungsHinweis.includes('Abweichende') ? 'warning red' : 'warning'}>{selected.verarbeitungsHinweis}</div>}
                   {selected.gefundenIbans.length > 1 && (
                     <label>Gefundene IBAN auswählen
@@ -282,6 +291,7 @@ export default function App() {
                     ] as [keyof Invoice, string][]).map(([key, label]) => (
                       <label key={key} className={activeField === key ? 'active-field' : ''}>{label}<input
                         type={['netto', 'mwst', 'brutto'].includes(key) ? 'number' : 'text'}
+                        disabled={selected.zahlungsart === 'lastschrift' && (key === 'iban' || key === 'bic')}
                         value={String(selected[key] ?? '')}
                         onFocus={() => setActiveField(key)}
                         onClick={() => setActiveField(key)}
